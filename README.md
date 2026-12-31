@@ -1,112 +1,114 @@
-# Audio Slicer
+# VoicePrep
 
-Python script that slices audio with silence detection
+Local audio preparation for speech and TTS datasets. VoicePrep extends the
+[OpenVPI Audio Slicer](https://github.com/openvpi/audio-slicer) project with a
+batch pipeline. It retains the upstream slicing engine, history and MIT license.
 
----
+**Version 0.1.0 — early preview.** Contributions and bug reports are welcome.
 
-This is the 2.0 version of audio slicer, which provides:
+## What is new
 
-- Great improvements on speed (400x compared to previous 15x)
-- Enhanced slicing logic with fewer errors
+- Recursive batch processing of local audio and conversion to mono PCM16 WAV.
+- Two segmentation presets powered by the original `slicer2.py` engine.
+- Peak normalization with a configurable maximum gain.
+- Rejection of very short and quiet segments, before normalization.
+- Machine-readable JSON manifest with input/output peak and RMS levels, clip
+  lengths, gain applied and failures.
+- New output directory required; source files are never overwritten.
+- Built-in smoke tests using synthetic audio and the actual upstream slicer.
 
-The 1.0 version can be found [here](https://github.com/openvpi/audio-slicer/tree/old).
+VoicePrep runs locally and does not upload recordings. It does not generate
+speech, identify speakers or verify the quality of a transcript.
 
-GUI version can be found [here](https://github.com/flutydeer/audio-slicer).
+## Quick start
 
-## Algorithm
-
-### Silence detection
-
-This script uses RMS (root mean score) to measure the quiteness of the audio and detect silent parts. RMS values of each frame (frame length set as **hop size**) are calculated and all frames with an RMS below the **threshold** will be regarded as silent frames.
-
-### Audio slicing
-
-Once the valid (sound) part reached **min length** since last slice and a silent part longer than **min interval** are detected, the audio will be sliced apart from the frame(s) with the lowest RMS value within the silent area. Long silence parts may be deleted.
-
-## Requirements
-
-### If you are using Python API
+Requirements: Python 3.10+, NumPy, and FFmpeg available on PATH.
 
 ```bash
-pip install numpy
+git clone https://github.com/nay202355/voiceprep.git
+cd voiceprep
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install numpy
+python voiceprep.py --help
+python voiceprep.py --self-test
+python voiceprep.py recordings --output prepared --preset speech
 ```
 
-### If you are using CLI
-
-```shell
-pip install librosa
-pip install soundfile
-```
-
-or
-
-```shell
-pip install -r requirements.txt
-```
-
-## Usage
-
-### Using Python API
-
-```python
-import librosa  # Optional. Use any library you like to read audio files.
-import soundfile  # Optional. Use any library you like to write audio files.
-
-from slicer2 import Slicer
-
-audio, sr = librosa.load('example.wav', sr=None, mono=False)  # Load an audio file with librosa.
-slicer = Slicer(
-    sr=sr,
-    threshold=-40,
-    min_length=5000,
-    min_interval=300,
-    hop_size=10,
-    max_sil_kept=500
-)
-chunks = slicer.slice(audio)
-for i, chunk in enumerate(chunks):
-    if len(chunk.shape) > 1:
-        chunk = chunk.T  # Swap axes if the audio is stereo.
-    soundfile.write(f'clips/example_{i}.wav', chunk, sr)  # Save sliced audio files with soundfile.
-```
-
-### Using CLI
-
-The script can be run with CLI as below:
+On Windows, activate the virtual environment with `.venv\\Scripts\\activate`
+instead of the source command. Install FFmpeg separately if needed. On macOS,
+Homebrew users can use `brew install ffmpeg`.
 
 ```bash
-python slicer2.py audio [--out OUT] [--db_thresh DB_THRESH] [--min_length MIN_LENGTH] [--min_interval MIN_INTERVAL] [--hop_size HOP_SIZE] [--max_sil_kept MAX_SIL_KEPT]
+python voiceprep.py narration.wav -o narration_prepared --preset longform --sample-rate 24000
+python voiceprep.py clips -o dataset_v1 --target-peak -3 --max-gain 12
 ```
 
-where `audio` refers to the audio to be sliced, `--out` defaults to the same directory as the audio, and other options have default values as listed [here](#Parameters).
+The default sample rate is 24 kHz. The preset names indicate processing
+intent, not validation against specific TTS models. Tune the output rate,
+peak target and clip lengths to match your downstream model.
 
-## Parameters
+Output:
 
-### sr
+```text
+prepared/
+  manifest.json
+  clips/
+    sample.wav.clips/
+      0000.wav
+      0001.wav
+```
 
-Sampling rate of the input audio.
+The manifest includes rejected clips and individual file errors. A nonzero
+exit status indicates one or more failed files or zero accepted clips.
+The script refuses existing output directories and output nested under an input
+directory.
 
-### db_threshold
+## Testing and limitations
 
-The RMS threshold presented in dB. Areas where all RMS values are below this threshold will be regarded as silence. Increase this value if your audio is noisy. Defaults to -40.
+Run `python voiceprep.py --self-test`. The tests cover gain limits, peak
+reduction, silence, output-path protection and a real FFmpeg + upstream slicing
+batch with a malformed-file case.
 
-### min_length
+Tested initially in Linux with Python 3.12, NumPy and FFmpeg using synthetic
+audio only. macOS and Windows compatibility and real speech datasets still
+require validation. The engine uses amplitude-based silence detection, not a
+neural VAD; loud background noise may prevent splits. Peak normalization is
+not LUFS normalization. Long files are kept in memory with a default limit
+of 30 minutes per source. Use only audio that you have permission to process.
 
-The minimum length required for each sliced audio clip, presented in milliseconds. Defaults to 5000.
+## Português (Brasil)
 
-### min_interval
+O VoicePrep é uma ferramenta local de preparação de áudio para conjuntos
+de dados destinados à síntese de voz. Reúne segmentação por silêncio,
+conversão de formatos, normalização de pico com ganho limitado, filtragem
+de segmentos muito curtos ou silenciosos e relatório de processamento.
+O código original do Audio Slicer continua disponível neste repositório.
 
-The minimum length for a silence part to be sliced, presented in milliseconds. Set this value smaller if your audio contains only short breaks. The smaller this value is, the more sliced audio clips this script is likely to generate. Note that this value must be smaller than min_length and larger than hop_size. Defaults to 300.
+Instale Python, NumPy e FFmpeg seguindo os passos acima. Para processar uma
+pasta, use:
 
-### hop_size
+```bash
+python voiceprep.py gravacoes --output preparado --preset speech
+```
 
-Length of each RMS frame, presented in milliseconds. Increasing this value will increase the precision of slicing, but will slow down the process. Defaults to 10.
+Os originais não são alterados. A detecção de silêncio não identifica fala
+com inteligência artificial, e as configurações devem ser validadas para
+cada modelo de voz.
 
-### max_silence_kept
+## Roadmap
 
-The maximum silence length kept around the sliced audio, presented in milliseconds. Adjust this value according to your needs. Note that setting this value does not mean that silence parts in the sliced audio have exactly the given length. The algorithm will search for the best position to slice, as described above. Defaults to 1000.
+- Test real speech corpora and Apple Silicon.
+- Add model-specific presets backed by reproducible validation.
+- Add configurable VAD and a dry-run plan.
+- Improve manifest and dataset export formats.
 
-## Performance
+## Attribution and license
 
-This script runs over 400x faster than real-time on an Intel i7 8750H CPU. Speed may vary according to your CPU and your disk. Though `Slicer` is thread-safe, multi-threading does not seem neccessary due to the I/O bottleneck.
-
+The upstream project is [openvpi/audio-slicer](https://github.com/openvpi/audio-slicer);
+its original code, authorship and license are retained. For the original
+algorithm, parameter details and API examples, see the
+[upstream documentation](https://github.com/openvpi/audio-slicer#readme).
+VoicePrep is independently maintained as a fork by `nay202355`.
+The new VoicePrep code is released under the same MIT license; see LICENSE
+for the original copyright notice and terms.
